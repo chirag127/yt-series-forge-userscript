@@ -1,3 +1,5 @@
+> Maintained in [chirag127/yt-series-forge-userscript](https://github.com/chirag127/yt-series-forge-userscript). [Install](https://raw.githubusercontent.com/chirag127/yt-series-forge-userscript/main/yt-series-forge.user.js) · [Catalog](https://chirag127.github.io/userscripts/)
+
 # YT Series Forge
 
 Give it a series name. It finds the channels that explain that series best, learns the **real**
@@ -13,7 +15,7 @@ the single AI key and the whole InnerTube layer via
 Read the [install guide](https://github.com/chirag127/userscript-install-guide), then:
 
 ```
-https://github.com/chirag127/yt-series-forge-userscript/raw/main/yt-series-forge.user.js
+https://raw.githubusercontent.com/chirag127/yt-series-forge-userscript/main/yt-series-forge.user.js
 ```
 
 ## How it works — the loop

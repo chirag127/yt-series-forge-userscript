@@ -8,10 +8,10 @@
 // @match        https://www.youtube.com/*
 // @icon         https://www.youtube.com/favicon.ico
 // @homepageURL  https://github.com/chirag127/yt-series-forge-userscript
-// @supportURL   https://github.com/chirag127/yt-series-forge-userscript/issues
-// @downloadURL  https://github.com/chirag127/yt-series-forge-userscript/raw/main/yt-series-forge.user.js
-// @updateURL    https://github.com/chirag127/yt-series-forge-userscript/raw/main/yt-series-forge.user.js
-// @require      https://raw.githubusercontent.com/chirag127/yt-core-lib/main/yt-core-lib-1.4.0.js
+// @supportURL  https://github.com/chirag127/yt-series-forge-userscript/issues
+// @downloadURL  https://raw.githubusercontent.com/chirag127/yt-series-forge-userscript/main/yt-series-forge.user.js
+// @updateURL  https://raw.githubusercontent.com/chirag127/yt-series-forge-userscript/main/yt-series-forge.user.js
+// @require      https://raw.githubusercontent.com/chirag127/userscripts/main/lib/yt-core/yt-core-lib-1.4.0.js
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_deleteValue
