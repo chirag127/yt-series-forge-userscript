@@ -1,31 +1,28 @@
-# AGENTS.md — yt-series-forge-userscript
+# yt-series-forge
 
-Read the collection AGENTS.md, PLAN.md and yt-core-lib/AGENTS.md first.
+Read the collection [AGENTS.md](../../AGENTS.md) first.
 
-## What this script is
+## Product and boundaries
 
-The series workflow, deliberately separate from the playlist scripts: learn how many episodes
-exist from a metadata API, rank channels by subscriber count and coverage, then loop until the
-missing episodes are found, and build one playlist per top channel.
+`yt-series-forge.user.js` gathers series metadata, searches and channel coverage before one final AI decision. It can reuse existing playlists, propose per-channel playlists, and optionally assemble a cross-channel complete playlist. Its loaded-playlist series-gap report is read-only.
 
-## Non-negotiables
-
-1. Requires yt-core-lib. Never copy InnerTube, AI, storage or the settings popup in here.
-2. EXACTLY ONE context-menu entry: Settings…, which opens Ytk.openSettings with the forge fields
-   (channels per run, agentic rounds, phrasings per round, privacy) plus the shared AI section.
-   Actions such as running the forge belong on the button inside that popup or on the toolbar,
-   not as extra menu entries.
-3. Metadata order is fixed: TVMaze (keyless) then AniList (anime) then TMDB (only with a key).
-   TVMaze data is CC BY-SA and the playlist description credits it.
-4. Channel scoring is deterministic: log10(subscribers+1)*20 + coverage*60 + log10(views+1)*6.
-   Do not hand channel choice to the model; the model may order episodes, it may not invent ids.
-5. Every AI-proposed videoId is re-validated against the real candidate set. Ids from another
-   channel or invented ids are dropped and reported.
-6. Nothing is written without an explicit confirm that shows the title, count and coverage.
-7. Graphite rule: no innerHTML, no unhandled promise rejections, no silent failures.
+- Keep shared InnerTube, AI, storage and settings helpers in the required `yt-core-lib`; the script pins `yt-core-lib-1.4.0.js` in its metadata.
+- Keep one userscript-manager menu entry, `Settings…`, opening `Ytk.openSettings`. Forge actions belong inside that popup or the shared toolbar, not additional menu entries.
+- Metadata lookup order is TVMaze (keyless), AniList, then TMDB only with a supplied key. Preserve TVMaze's CC BY-SA attribution requirement when using its data; do not assume a generated description already supplies the credit.
+- Preserve deterministic quality ranking in `qualityScore(covered, total, views)`: `round(coverage * 70 + reach * 10 + min(covered, 40) * 0.5)`, where coverage is `min(covered / total, 1)` with a known total, otherwise `min(covered, 40) / 40`; reach is `log10(views / covered + 1)` when per-episode views are positive, otherwise zero. Subscriber count is context only, never a ranking input.
+- Keep gathering deterministic and make the final AI decision only after gathering. The model may propose playlists and episode order; it cannot invent video or channel IDs. Preserve the deterministic fallback when AI fails.
+- Validate every proposed ID against real candidates. Per-channel playlists accept only that channel's videos; the optional cross-channel playlist accepts only known candidate IDs and deduplicates episode numbers. Report rejected proposals.
+- Do not write without explicit confirmation showing playlist titles, counts and coverage. Keep creation non-destructive: no deletion.
+- Build UI without `innerHTML`; surface errors and handle rejected promises.
 
 ## Known limits
 
-- Coverage is measured from episode numbers in titles. A channel that never numbers its uploads
-  under-reports coverage.
-- TVMaze is rate limited per IP; repeat runs may see 429.
+Coverage comes from episode numbers in titles, so unnumbered uploads under-report coverage. TVMaze rate limits can return HTTP 429. Loaded-row gap analysis is not a full-playlist scan.
+
+## Verification
+
+Run `node --check yt-series-forge.user.js` and `node --test tests/series-gap.test.cjs` from this repository. These are local checks, not installation or upstream-service evidence. With separate authorization, verify the settings entry, read-only gap report, candidate validation, confirmation cancellation and playlist outcomes on a throwaway playlist.
+
+## Why this file remains
+
+The quality formula, single final AI decision, candidate validation and explicit write confirmation protect this script's ranking and account-write contract; the collection guide does not define them.

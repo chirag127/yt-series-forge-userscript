@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         YT Series Forge
 // @namespace    https://github.com/chirag127
-// @version      2.1.0
-// @description  Builds explanation/recap playlists for a series: learns the real episode count, ranks channels on the quality of their videos (never subscriber count), reuses an existing playlist when the channel already has one, and makes exactly ONE AI call at the end with all gathered context.
+// @version      2.2.0
+// @description  Builds quality-ranked series playlists with one final AI decision and explicit write confirmation; also reports missing and duplicate episode numbers in loaded playlist rows, read-only.
 // @author       chirag127
 // @license      MIT
 // @match        https://www.youtube.com/*
@@ -786,6 +786,98 @@
     ui.log('Done. ' + createdCount + ' created, ' + reuseCount + ' reused.', 'ok');
   }
 
+  // ------------------------------------------------------------------ read-only playlist gaps
+
+  const GAP_ROWS = 'yt-lockup-view-model, ytd-playlist-video-renderer, ytd-playlist-panel-video-renderer';
+
+  function gapRoot() {
+    return location.pathname === '/playlist'
+      ? document.querySelector('ytd-playlist-video-list-renderer') || document.querySelector('ytd-browse[page-subtype="playlist"]')
+      : document.querySelector('ytd-playlist-panel-renderer');
+  }
+
+  function gapSettings() {
+    const raw = Ytk.storeGet('settings', {}) || {};
+    return {
+      minTitles: Math.max(2, Math.min(50, parseInt(raw.seriesGapMinTitles, 10) || 3)),
+      bySeason: raw.seriesGapBySeason === undefined ? true : !!raw.seriesGapBySeason,
+      showUnnumbered: !!raw.seriesGapShowUnnumbered
+    };
+  }
+
+  function seriesGap() {
+    if (!Ytk.featureOn('seriesGap', true)) return;
+    const root = gapRoot();
+    if (!root && location.pathname !== '/playlist') { Ytk.toast('Open a playlist first.'); return; }
+    const list = root ? Array.from(root.querySelectorAll(GAP_ROWS)).map(function (node) {
+      // Core 1.4.0's lockup converter consumes the data object, not the DOM element.
+      const item = node.data && node.data.lockupViewModel
+        ? Ytk.lockupToItem(node.data.lockupViewModel) : Ytk.readRowNode(node);
+      const titleEl = node.querySelector('yt-lockup-metadata-view-model h3 a, [id="video-title"]');
+      return String((item && item.title) || (titleEl && (titleEl.getAttribute('title') || titleEl.textContent)) || '').trim();
+    }).filter(Boolean) : [];
+    const options = gapSettings();
+    const numbered = [];
+    const unnumbered = [];
+    for (const title of list) {
+      const ep = Ytk.parseEpisode(title);
+      if (ep) numbered.push({ title: title, ep: ep });
+      else unnumbered.push(title);
+    }
+
+    Ytk.panel('Series gaps', function (body) {
+      Ytk.kv(body, 'Rows loaded', list.length);
+      Ytk.kv(body, 'With an episode number', numbered.length);
+      Ytk.kv(body, 'Without an episode number', unnumbered.length);
+      Ytk.note(body, 'Episode numbers come from title text via the shared parser. Loaded rows only — scroll the playlist to load more before trusting a gap.', 'ytk2-dim');
+      if (numbered.length < options.minTitles) {
+        Ytk.note(body, 'Only ' + numbered.length + ' title(s) carry an episode number; at least ' + options.minTitles + ' are needed for a range.', 'ytk2-warn');
+      } else {
+        const groups = new Map();
+        for (const item of numbered) {
+          const label = !options.bySeason ? 'All episodes' : item.ep.season === null ? 'Season unknown' : 'Season ' + item.ep.season;
+          if (!groups.has(label)) groups.set(label, []);
+          groups.get(label).push(item);
+        }
+        let clean = 0;
+        for (const [label, items] of groups) {
+          items.sort(function (a, b) { return a.ep.episode - b.ep.episode; });
+          const counts = new Map();
+          for (const item of items) counts.set(item.ep.episode, (counts.get(item.ep.episode) || 0) + 1);
+          const min = items[0].ep.episode;
+          const max = items[items.length - 1].ep.episode;
+          const missing = [];
+          for (let n = min; n <= max; n++) if (!counts.has(n)) missing.push(n);
+          const duplicates = Array.from(counts.keys()).filter(function (n) { return counts.get(n) > 1; });
+          Ytk.note(body, label + ' · ' + items.length + ' episode(s) · range ' + min + '–' + max);
+          if (!missing.length && !duplicates.length) {
+            clean++;
+            Ytk.note(body, 'No gaps between ' + min + ' and ' + max + '.', 'ytk2-ok');
+          }
+          if (missing.length) Ytk.note(body, 'Missing: ' + missing.join(', '), 'ytk2-warn');
+          if (duplicates.length) Ytk.note(body, 'Duplicate numbers: ' + duplicates.join(', '), 'ytk2-warn');
+          const details = items.filter(function (item) { return counts.get(item.ep.episode) > 1; });
+          details.slice(0, 12).forEach(function (item) { Ytk.note(body, '  E' + item.ep.episode + ' — ' + item.title); });
+          if (details.length > 12) Ytk.note(body, '  …and ' + (details.length - 12) + ' more duplicate rows.');
+        }
+        if (clean === groups.size) Ytk.note(body, 'Every in-range episode number appears once.');
+      }
+      if (options.showUnnumbered && unnumbered.length) {
+        Ytk.note(body, unnumbered.length + ' title(s) had no recognisable episode number:');
+        unnumbered.slice(0, 20).forEach(function (title) { Ytk.note(body, '  ' + title); });
+        if (unnumbered.length > 20) Ytk.note(body, '  …and ' + (unnumbered.length - 20) + ' more.');
+      }
+    });
+  }
+
+  let gapMounted = false;
+  function mountGap() {
+    if (gapMounted || !Ytk.featureOn('seriesGap', true)) return;
+    if (location.pathname !== '/playlist' && !gapRoot()) return;
+    Ytk.mountToolbar([{ label: 'Series gaps', run: seriesGap }]);
+    gapMounted = true;
+  }
+
   // ------------------------------------------------------------------ settings
 
   function openForgeSettings() {
@@ -794,6 +886,7 @@
       return;
     }
     const c = cfg();
+    const gaps = gapSettings();
     Ytk.openSettings({
       title: 'YT Series Forge',
       subtitle: 'Ranks channels on the quality of their videos, reuses playlists that already exist, and makes one AI call at the end.',
@@ -807,7 +900,10 @@
         { key: 'buildComplete', label: 'Allow a cross-channel complete playlist', type: 'checkbox', def: c.buildComplete },
         { key: 'seriesPrivacy', label: 'Privacy for new playlists', type: 'select', options: ['PRIVATE', 'UNLISTED', 'PUBLIC'], def: Ytk.settings().seriesPrivacy || 'PRIVATE' },
         { key: 'tmdbKey', label: 'TMDB key (optional third metadata source)', type: 'password', def: Ytk.settings().tmdbKey || '' },
-        { key: 'forgeQueries', label: 'Search phrasings, one per line — {q} is the series name', type: 'textarea', def: c.queries, split: true }
+        { key: 'forgeQueries', label: 'Search phrasings, one per line — {q} is the series name', type: 'textarea', def: c.queries, split: true },
+        { key: 'seriesGapMinTitles', label: 'Minimum numbered titles for a gap report', type: 'number', def: gaps.minTitles, hint: '2–50. Checks loaded playlist rows only.' },
+        { key: 'seriesGapBySeason', label: 'Group by season when the title has one', type: 'checkbox', def: gaps.bySeason },
+        { key: 'seriesGapShowUnnumbered', label: 'List titles with no episode number', type: 'checkbox', def: gaps.showUnnumbered }
       ],
       actions: [
         { label: 'Forge a series now', run: function () { forge(); } },
@@ -825,9 +921,11 @@
           Ytk.storeSet('forge', Object.assign(cfg(), { queries: DEFAULTS.queries }));
           Ytk.toast('Phrasings reset');
         } }
-      ],
+      ].concat(Ytk.featureOn('seriesGap', true) ? [{ label: 'Series gaps', run: seriesGap }] : []),
       onSave: function (saved) {
-        // openSettings writes flat keys; mirror the ones this script owns into its own blob.
+        // Core exposes only its own keys to onSave; read the merged raw blob as well.
+        saved = Object.assign({}, saved, Ytk.storeGet('settings', {}) || {});
+        // Mirror Forge fields without dropping Gap or other scripts' settings.
         const blob = Object.assign(cfg(), {
           minEpisodes: saved.minEpisodes !== undefined ? saved.minEpisodes : cfg().minEpisodes,
           channels: saved.channels !== undefined ? saved.channels : cfg().channels,
@@ -838,7 +936,8 @@
         });
         if (Array.isArray(saved.forgeQueries) && saved.forgeQueries.length) blob.queries = saved.forgeQueries;
         Ytk.storeSet('forge', blob);
-        if (saved.seriesPrivacy) Ytk.saveSettings({ seriesPrivacy: saved.seriesPrivacy });
+        // Preserve raw script-specific keys: core saveSettings() keeps only its defaults.
+        Ytk.storeSet('settings', saved);
       }
     });
   }
@@ -849,6 +948,10 @@
     GM_registerMenuCommand('Settings…', openForgeSettings);
   }
 
+  mountGap();
+  document.addEventListener('yt-navigate-finish', mountGap);
+  document.addEventListener('yt-page-data-updated', mountGap);
+
   // Deep link: youtube.com/...#ytk-forge=Bad+Buddy starts a run without a native prompt.
   // This also makes an end-to-end run drivable by an automated test.
   if (location.hash.indexOf('#ytk-forge=') === 0) {
@@ -857,6 +960,6 @@
   }
 
   try {
-    localStorage.setItem('ytk.forge.boot', JSON.stringify({ at: Date.now(), core: Ytk.VERSION, version: '2.1.0' }));
+    localStorage.setItem('ytk.forge.boot', JSON.stringify({ at: Date.now(), core: Ytk.VERSION, version: '2.2.0' }));
   } catch (e) { /* ignore */ }
 })();
