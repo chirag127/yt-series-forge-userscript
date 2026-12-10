@@ -15,7 +15,7 @@ Run from this folder inside the userscripts collection checkout. The test needs 
 node --check yt-series-forge.user.js
 ```
 
-Healthy output: nothing, exit code 0. Verified 2026-12-07.
+Healthy output: nothing, exit code 0. Verified 2026-12-10.
 
 ## Gap report tests
 
@@ -23,7 +23,7 @@ Healthy output: nothing, exit code 0. Verified 2026-12-07.
 node --test tests/series-gap.test.cjs
 ```
 
-Healthy output ends with (verified 2026-12-07):
+Healthy output ends with (verified 2026-12-10):
 
 ```text
 ℹ tests 10
@@ -35,4 +35,4 @@ The tests make no live requests. They are not proof of browser or userscript-man
 
 ## Lint
 
-`npm run lint` from the collection root, as the README states. Not run for this note.
+`npm run lint` from the collection root, as the README states. On 2026-12-10 it failed only in the collection test `tests/submodules.test.mjs`, because other script submodules were not initialized in that checkout; nothing in this script failed.
